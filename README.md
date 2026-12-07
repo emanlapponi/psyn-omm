@@ -1,6 +1,6 @@
 # psyn-omm — Polyend synth engines on my machine
 
-Develop and test Polyend Tracker / Synth `.psyn` synth engines on your own
+Develop and test Polyend Tracker `.psyn` synth engines on your own
 machine: write the engine in C or C++20, run it live in a browser, tweak its
 parameters with the mouse, and play the notes with the keyboard. No Tracker
 hardware and no ARM cross-toolchain.
