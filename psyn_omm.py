@@ -441,7 +441,7 @@ APP_HTML = r"""<!DOCTYPE html>
 <body>
 <main class="shell">
 <header>
-  <div><div class="eyebrow">PSYN / Works on My Machine</div><h1 id="title"></h1></div>
+  <div><div class="eyebrow">PSYN | On My Machine</div><h1 id="title"></h1></div>
   <span id="badges"></span>
 </header>
 <div class="controls">
