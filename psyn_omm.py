@@ -399,6 +399,8 @@ APP_HTML = r"""<!DOCTYPE html>
   .param-panel { border-left: 1px solid var(--line); }
   .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
   .panel-hint { color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; }
+.reset-btn { min-height: 28px; min-width: 0; padding: 2px 12px; font-size: 12px; color: var(--muted); }
+.reset-btn:hover { color: var(--text); border-color: #6a807c; }
   #scope { display: block; width: 100%; height: 168px; background: #101719; border: 1px solid #303d40; border-radius: 3px; }
   #keybed { display: flex; gap: 6px; margin-top: 10px; user-select: none; touch-action: none; }
   .octave { flex: 1; display: flex; position: relative; height: 118px; background: #222c2f; border-radius: 6px; overflow: hidden; }
@@ -452,7 +454,7 @@ APP_HTML = r"""<!DOCTYPE html>
     <div id="keybed"></div>
   </section>
   <section class="param-panel" aria-label="Synth parameters">
-    <div class="panel-head"><span class="section-label">Parameters</span><span class="panel-hint">live</span></div>
+    <div class="panel-head"><span class="section-label">Parameters</span><button id="resetBtn" class="reset-btn" title="Restore all parameters to their defaults">Reset</button></div>
     <div id="params"></div>
   </section>
 </div>
@@ -509,9 +511,11 @@ function fmtVal(p, v) {
   const digits = range >= 200 ? 1 : (range >= 10 ? 2 : 3);
   return Number(v).toFixed(digits);
 }
+const paramControls = [];
 function buildParams() {
   const div = $("params");
   div.textContent = "";
+  paramControls.length = 0;
   META.params.forEach((p, index) => {
     const row = document.createElement("div"); row.className = "param";
     const label = document.createElement("label"); label.className = "plabel"; label.textContent = p.name;
@@ -546,6 +550,7 @@ function buildParams() {
     };
     el.addEventListener("input", send);
     el.addEventListener("change", send);
+    paramControls.push({ el, p, out, index });
   });
 }
 
@@ -641,9 +646,12 @@ window.addEventListener("keydown", e => {
   if (e.repeat) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
-  if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+  // Only text-like fields swallow keystrokes; sliders/selects must not
+  // steal the computer keyboard (users drag them while playing).
+  if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && ["text", "number", "search", "email", "password", "tel", "url"].includes(t.type)))) return;
   const ch = e.key.toLowerCase();
   if (!(ch in KEYMAP) || heldKeys.has(ch)) return;
+  e.preventDefault(); // a focused <select> would otherwise jump to that letter
   const midi = 12 * (baseOctave + 1) + KEYMAP[ch];
   heldKeys.set(ch, midi);
   wakeAudio();
@@ -831,6 +839,19 @@ function setOctave(delta) {
   $("octOut").textContent = "C" + baseOctave;
 }
 
+async function resetParams() {
+  for (const c of paramControls) {
+    const v = paramInitValue(c.p);
+    c.el.value = String(v);
+    c.out.textContent = fmtVal(c.p, v);
+    try {
+      await fetch("/param", { method: "POST", body: JSON.stringify({ id: c.index, value: v }) });
+    } catch (e) { /* next control still gets applied */ }
+    scheduleFormat(c.index, v, c.out);
+  }
+  setStatus("reset — parameters back to defaults");
+}
+
 async function init() {
   META = await (await fetch("/meta")).json();
   $("title").textContent = META.name;
@@ -844,6 +865,7 @@ async function init() {
   $("octDown").addEventListener("click", () => setOctave(-1));
   $("octUp").addEventListener("click", () => setOctave(1));
   $("panicBtn").addEventListener("click", panicAll);
+  $("resetBtn").addEventListener("click", resetParams);
   setStatus("ready — play the keybed, tweak parameters");
   scopeTick();
 }
