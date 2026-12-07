@@ -186,6 +186,22 @@ def stderr_loop(proc):
         pass
 
 
+def watch_host(proc, q):
+    """Print a clear message when the host process dies."""
+    code = proc.wait()
+    if code < 0:
+        import signal as _sig
+        try:
+            name = _sig.Signals(-code).name
+        except ValueError:
+            name = str(-code)
+        print(f"[host] CRASHED: killed by signal {name} ({-code})", file=sys.stderr)
+        q.put(("host_dead", {"signal": name}))
+    else:
+        print(f"[host] exited with code {code}", file=sys.stderr)
+        q.put(("host_dead", {"code": code}))
+
+
 def create_app(engine_path):
     engine = load_engine(engine_path)
     binary = compile_engine(engine)
@@ -199,6 +215,8 @@ def create_app(engine_path):
     t.start()
     t2 = threading.Thread(target=stderr_loop, args=(proc,), daemon=True)
     t2.start()
+    t3 = threading.Thread(target=watch_host, args=(proc, q), daemon=True)
+    t3.start()
 
     PG["proc"] = proc
     PG["queue"] = q
@@ -350,6 +368,8 @@ def create_app(engine_path):
 
     def ipc(cmd, response_kind, timeout=8.0):
         proc = PG["proc"]
+        if proc.poll() is not None:
+            raise RuntimeError("host process is dead")
         with PG["lock"]:
             proc.stdin.write((cmd + "\n").encode("utf-8"))
             proc.stdin.flush()
@@ -930,7 +950,11 @@ async function scheduler() {
       pendingScope.push({ startAt: nextTime, n: d.n, chans: d.chans });
       nextTime += d.n / d.rate;
     } catch (e) {
-      setStatus("render error: " + e);
+      if (e.message.includes("host process is dead") || e.message.includes("Failed to fetch")) {
+        setStatus("⚠ engine CRASHED — check terminal for details");
+      } else {
+        setStatus("render error: " + e);
+      }
     } finally {
       fetchPending = false;
     }
