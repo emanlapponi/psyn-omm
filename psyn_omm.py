@@ -403,7 +403,7 @@ APP_HTML = r"""<!DOCTYPE html>
 .reset-btn:hover { color: var(--text); border-color: #6a807c; }
   #scope { display: block; width: 100%; height: 168px; background: #101719; border: 1px solid #303d40; border-radius: 3px; }
   #keybed { display: flex; gap: 6px; margin-top: 10px; user-select: none; touch-action: none; }
-  .octave { flex: 1; display: flex; position: relative; height: 118px; background: #222c2f; border-radius: 6px; overflow: hidden; }
+  .octave { flex: 1; display: flex; position: relative; height: 78px; background: #222c2f; border-radius: 6px; overflow: hidden; }
   .wkey { flex: 1; background: linear-gradient(#e8edea, #b9c3c0); border: 1px solid #0a0e0f; border-radius: 0 0 5px 5px; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; }
   .wkey .wname { font: 600 10px/1 ui-monospace, Menlo, monospace; color: #39433f; letter-spacing: .05em; pointer-events: none; }
   .wkey.held { background: linear-gradient(#d3eee3, #5da58b); }
@@ -456,7 +456,6 @@ APP_HTML = r"""<!DOCTYPE html>
   <section class="pad-panel" aria-label="Pad and output scope">
     <div class="panel-head"><span class="section-label">Output</span><span class="panel-hint" id="scopeHint">live</span></div>
     <canvas id="scope"></canvas>
-    <div class="panel-head" style="margin-top:16px"><span class="section-label">Keybed</span><span class="panel-hint">computer keys play the first octave · hold keys down</span></div>
     <div id="keybed"></div>
   </section>
   <section class="param-panel" aria-label="Synth parameters">
@@ -651,7 +650,7 @@ function buildKeybed() {
   const kb = $("keybed");
   kb.textContent = "";
   const octBase = 12 * (baseOctave + 1);
-  for (let o = 0; o < 2; o++) {
+  for (let o = 0; o < 4; o++) {
     const oct = document.createElement("div"); oct.className = "octave";
     for (let i = 0; i < 7; i++) {
       const midi = octBase + o * 12 + WHITE[i];
