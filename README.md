@@ -24,10 +24,10 @@ This harness reproduces that host on your desktop:
 - `psyn_omm.py` compiles the engine natively (`cc` for `.c`, `clang++` for
   `.cpp` with small harness-local shims), spawns the host, and serves a
   localhost browser page. The page plays the engine in real time (Web Audio,
-  ~2048-sample blocks with a lookahead queue), shows every parameter as a
+  1024-sample blocks with a lookahead queue), shows every parameter as a
   slider/select (tweaked live with the mouse — the host pushes
   `voice_on_param_change` to every voice, exactly like the device), and a
-  2-octave keybed driven by the computer keyboard (computer keys, held notes,
+  4-octave keybed driven by the computer keyboard (computer keys, held notes,
   velocity slider, octave shift, panic).
 
 Because the exact same C/C++ source runs on the desktop and on the device,
@@ -80,14 +80,16 @@ uv run psyn_omm.py ../tracker-ce/synth-plugin-sdk/engines/chip.cpp
 
 A browser opens with:
 
-- **Output**: a live rolling waveform scope of the current engine output.
-- **Keybed**: 2 octaves (default C4–B5). Click keys or type on the computer
+- **Output**: a live rolling waveform scope and a log-frequency spectrum
+  analyzer of the engine output, side by side on wide screens.
+- **Keybed**: 4 octaves (default C4–B7). Click keys or type on the computer
   keyboard. `Vel` and the `−`/`+` octave buttons shape sound.
 - **Parameters**: one slider or select per parameter, initialized to the
-  engine's defaults. When the engine declares its device layout, controls are
-  grouped by section and subsection; otherwise they remain in a flat list.
-  Drag them and hear the change immediately — no Run button, no batch
-  processing.
+  engine's defaults, with the engine's own formatted value shown next to
+  each control. When the engine declares its device layout, controls appear
+  as tabs — one per section, subsections inside — otherwise they remain in a
+  flat list. `Reset` restores every parameter to its default. Drag them and
+  hear the change immediately — no Run button, no batch processing.
 
 The engine runs live from the first note press — the audio pipeline starts
 automatically when you press a key (browser autoplay rules require a user
