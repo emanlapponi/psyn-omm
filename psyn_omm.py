@@ -363,6 +363,17 @@ def create_app(engine_path):
                     self._json({"ok": True, "db": db})
                 except Exception as e:
                     self._json({"error": str(e)}, 500)
+            elif split.path == "/voices":
+                try:
+                    n = int(body.get("n", 8))
+                except Exception:
+                    self._json({"error": "bad voices body"}, 400)
+                    return
+                try:
+                    ipc(f"VOICES {n}", "ack")
+                    self._json({"ok": True, "n": n})
+                except Exception as e:
+                    self._json({"error": str(e)}, 500)
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -403,15 +414,15 @@ APP_HTML = r"""<!DOCTYPE html>
   :root { color-scheme: dark; --bg: #111719; --surface: #192124; --line: #334044; --text: #e6eeec; --muted: #a2b3b0; --accent: #b6dfcf; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
-  .shell { max-width: 1440px; margin: 0 auto; padding: 32px; }
-  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+  .shell { max-width: 1440px; margin: 0 auto; padding: 16px; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
   .eyebrow, .section-label { font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-  .eyebrow { color: var(--accent); margin-bottom: 8px; }
-  h1 { margin: 0; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.035em; font-weight: 600; line-height: 1.15; }
+  .eyebrow { color: var(--accent); margin-bottom: 4px; }
+  h1 { margin: 0; font-size: clamp(20px, 2.5vw, 28px); letter-spacing: -.035em; font-weight: 600; line-height: 1.15; }
   #badges { display: flex; flex-wrap: wrap; gap: 8px; }
-  .badge { padding: 5px 8px; border: 1px solid var(--line); color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; border-radius: 3px; }
+  .badge { padding: 4px 7px; border: 1px solid var(--line); color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; border-radius: 3px; }
   .badge.live { color: #14221e; background: var(--accent); border-color: var(--accent); }
-  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 20px 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 0; }
   button, select { font: inherit; color: var(--text); background: #222c2f; border: 1px solid #415054; border-radius: 4px; }
   button { min-height: 40px; padding: 8px 14px; cursor: pointer; font-weight: 550; }
   button:hover { background: #303e41; border-color: #6a807c; }
@@ -425,10 +436,11 @@ APP_HTML = r"""<!DOCTYPE html>
   .control-group output { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; min-width: 3.2em; text-align: center; }
   .control-group input[type=range] { width: 130px; accent-color: var(--accent); cursor: pointer; }
   .control-group button { min-height: 32px; padding: 4px 12px; font-size: 18px; }
-  .workspace { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--surface); }
-  .pad-panel, .param-panel { min-width: 0; padding: 20px; }
-  .param-panel { border-top: 1px solid var(--line); }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .workspace { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--surface); flex: 1; min-height: 0; }
+  .pad-panel, .param-panel { min-width: 0; padding: 16px; }
+  .pad-panel { flex: 0 0 auto; }
+  .param-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-shrink: 0; }
   .panel-hint { color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; }
 .reset-btn { min-height: 28px; min-width: 0; padding: 2px 12px; font-size: 12px; color: var(--muted); }
 .reset-btn:hover { color: var(--text); border-color: #6a807c; }
@@ -445,20 +457,21 @@ APP_HTML = r"""<!DOCTYPE html>
   .wkey.held { background: linear-gradient(#d3eee3, #5da58b); }
   .bkey { position: absolute; top: 0; width: 10.5%; height: 62%; background: linear-gradient(#1a2226, #04070a); border: 1px solid #000; border-radius: 0 0 4px 4px; cursor: pointer; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,.5); }
   .bkey.held { background: linear-gradient(#3a5e4d, #122019); }
-  #params-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; }
+  #params-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; flex-shrink: 0; }
   .tab-btn { min-height: 32px; padding: 4px 14px; font-size: 12px; border-radius: 4px; background: transparent; color: var(--muted); border: 1px solid transparent; }
   .tab-btn:hover { color: var(--text); }
   .tab-btn.active { background: #222c2f; color: var(--text); border-color: var(--line); }
-  #params { display: flex; flex-direction: column; gap: 4px; }
-  .layout-section { border: 1px solid var(--line); border-radius: 6px; background: #141c1f; min-width: 0; padding: 16px; }
+  #params { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .layout-section { border: 1px solid var(--line); border-radius: 6px; background: #141c1f; min-width: 0; padding: 12px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; }
   .layout-section + .layout-section { margin-top: 8px; }
-  .layout-subsection { display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 8px 34px; }
-  .layout-subsection + .layout-subsection { border-top: 1px solid var(--line); padding-top: 16px; }
-  .layout-subsection-title { margin: 0; color: var(--muted); font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
-  .param { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
-  .plabel { color: var(--text); font-size: 13px; }
+  .layout-title { display: none; }
+  .layout-subsection { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0; }
+  .layout-subsection-title { margin: 0 0 2px; color: var(--muted); font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
+  .param { display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center; }
+  .plabel { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pout { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; text-align: right; }
-  .param input, .param select { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .param input, .param select { width: 100%; margin: 0; }
+  .param select { min-height: 28px; padding: 2px 6px; }
   input[type=range] { margin: 2px 0; accent-color: var(--accent); cursor: pointer; }
   select { min-height: 36px; padding: 6px 8px; cursor: pointer; }
   #status { min-height: 20px; padding: 16px 0; color: var(--muted); font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
@@ -491,6 +504,12 @@ APP_HTML = r"""<!DOCTYPE html>
     <span class="cg-label">Gain</span>
     <input type="range" id="gain" min="-30" max="12" value="-9" step="0.5">
     <output id="gainOut">-9 dB</output>
+  </div>
+  <div class="control-group" title="Number of polyphonic voices">
+    <span class="cg-label">Voices</span>
+    <button id="voiceDown" title="Fewer voices">−</button>
+    <output id="voiceOut">8</output>
+    <button id="voiceUp" title="More voices">+</button>
   </div>
 </div>
 <div class="workspace">
@@ -1018,6 +1037,15 @@ function setOctave(delta) {
   $("octOut").textContent = "C" + baseOctave;
 }
 
+function setVoiceCount(delta) {
+  const current = parseInt($("voiceOut").textContent, 10);
+  const maxVoices = META ? META.max_voices : 8;
+  const next = Math.min(maxVoices, Math.max(1, current + delta));
+  if (next === current) return;
+  $("voiceOut").textContent = String(next);
+  fetch("/voices", { method: "POST", body: JSON.stringify({ n: next }) }).catch(() => {});
+}
+
 async function resetParams() {
   for (const c of paramControls) {
     const v = paramInitValue(c.p);
@@ -1044,6 +1072,8 @@ async function init() {
   $("gain").addEventListener("input", e => setGain(parseFloat(e.target.value)));
   $("octDown").addEventListener("click", () => setOctave(-1));
   $("octUp").addEventListener("click", () => setOctave(1));
+  $("voiceDown").addEventListener("click", () => setVoiceCount(-1));
+  $("voiceUp").addEventListener("click", () => setVoiceCount(1));
   $("panicBtn").addEventListener("click", panicAll);
   $("resetBtn").addEventListener("click", resetParams);
   setStatus("ready — play the keybed, tweak parameters");

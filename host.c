@@ -744,6 +744,18 @@ static void command_loop(void)
                 fflush(stdout);
             }
         }
+        else if (strncmp(line, "VOICES", 6) == 0)
+        {
+            int n = 0;
+            if (sscanf(line, "VOICES %d", &n) == 1)
+            {
+                if (n < 1) n = 1;
+                if (n > g_engine.max_voices) n = g_engine.max_voices;
+                g_engine.voice_count = n;
+                printf("PSYN_ACK voices %d\n", n);
+                fflush(stdout);
+            }
+        }
     }
 }
 
