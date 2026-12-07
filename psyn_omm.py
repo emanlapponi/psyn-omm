@@ -334,6 +334,17 @@ def create_app(engine_path):
                     self._json({"ok": True})
                 except Exception as e:
                     self._json({"error": str(e)}, 500)
+            elif split.path == "/gain":
+                try:
+                    db = float(body.get("db", -9.0))
+                except Exception:
+                    self._json({"error": "bad gain body"}, 400)
+                    return
+                try:
+                    ipc(f"GAIN {db:.1f}", "ack")
+                    self._json({"ok": True, "db": db})
+                except Exception as e:
+                    self._json({"error": str(e)}, 500)
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -455,6 +466,11 @@ APP_HTML = r"""<!DOCTYPE html>
     <button id="octDown" title="Octave down">−</button>
     <output id="octOut">C4</output>
     <button id="octUp" title="Octave up">+</button>
+  </div>
+  <div class="control-group" title="Master output gain in dB">
+    <span class="cg-label">Gain</span>
+    <input type="range" id="gain" min="-30" max="12" value="-9" step="0.5">
+    <output id="gainOut">-9 dB</output>
   </div>
 </div>
 <div class="workspace">
@@ -963,6 +979,11 @@ function setVelocity(v) {
   $("velOut").textContent = String(v);
 }
 
+function setGain(db) {
+  $("gainOut").textContent = db.toFixed(1) + " dB";
+  fetch("/gain", { method: "POST", body: JSON.stringify({ db }) }).catch(() => {});
+}
+
 function setOctave(delta) {
   const next = Math.min(8, Math.max(0, baseOctave + delta));
   if (next === baseOctave) return;
@@ -996,6 +1017,7 @@ async function init() {
   sizeCanvases();
   window.addEventListener("resize", sizeCanvases);
   $("vel").addEventListener("input", e => setVelocity(parseInt(e.target.value, 10)));
+  $("gain").addEventListener("input", e => setGain(parseFloat(e.target.value)));
   $("octDown").addEventListener("click", () => setOctave(-1));
   $("octUp").addEventListener("click", () => setOctave(1));
   $("panicBtn").addEventListener("click", panicAll);

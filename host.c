@@ -81,6 +81,7 @@ typedef struct {
     int voice_count;
     float values[MAX_PARAMS];
     int has_values[MAX_PARAMS];
+    float master_gain_db;    /* post-render gain in dB (-96 to +12, default -9) */
 } Engine;
 
 static Engine g_engine;
@@ -389,6 +390,7 @@ static void render_samples(uint32_t count, int16_t** out_pcm, int* out_channels)
     if (!pcm) { *out_pcm = NULL; *out_channels = 0; return; }
     float block_left[DEFAULT_BLOCK_SIZE];
     float block_right[DEFAULT_BLOCK_SIZE];
+    float gain = powf(10.0f, g_engine.master_gain_db / 20.0f);
     uint32_t done = 0;
     while (done < count)
     {
@@ -397,8 +399,8 @@ static void render_samples(uint32_t count, int16_t** out_pcm, int* out_channels)
         if (take > DEFAULT_BLOCK_SIZE) take = DEFAULT_BLOCK_SIZE;
         for (uint32_t i = 0; i < take; i++)
         {
-            int16_t l = float_to_int16(block_left[i]);
-            int16_t r = channels > 1 ? float_to_int16(block_right[i]) : l;
+            int16_t l = float_to_int16(block_left[i] * gain);
+            int16_t r = channels > 1 ? float_to_int16(block_right[i] * gain) : l;
             pcm[(size_t)(done + i) * channels] = l;
             if (channels > 1) pcm[(size_t)(done + i) * channels + 1] = r;
         }
@@ -577,6 +579,7 @@ static void start(const char* name)
     memset(&g_engine, 0, sizeof(g_engine));
     g_engine.output_channels = 2;   /* device default: stereo */
     g_engine.max_voices = 8;        /* device default: 8 voices */
+    g_engine.master_gain_db = -9.0f; /* device default */
 
     g_engine.host.api_version = 1;
     g_engine.host.sample_rate = DEFAULT_SAMPLE_RATE;
@@ -728,6 +731,18 @@ static void command_loop(void)
             panic();
             printf("PSYN_ACK panic\n");
             fflush(stdout);
+        }
+        else if (strncmp(line, "GAIN", 4) == 0)
+        {
+            float db = -9.0f;
+            if (sscanf(line, "GAIN %f", &db) == 1)
+            {
+                if (db < -30.0f) db = -30.0f;
+                if (db > 12.0f) db = 12.0f;
+                g_engine.master_gain_db = db;
+                printf("PSYN_ACK gain %.1f\n", db);
+                fflush(stdout);
+            }
         }
     }
 }
