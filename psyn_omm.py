@@ -410,6 +410,16 @@ APP_HTML = r"""<!DOCTYPE html>
   .bkey { position: absolute; top: 0; width: 10.5%; height: 62%; background: linear-gradient(#1a2226, #04070a); border: 1px solid #000; border-radius: 0 0 4px 4px; cursor: pointer; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,.5); }
   .bkey.held { background: linear-gradient(#3a5e4d, #122019); }
   #params { display: flex; flex-direction: column; gap: 20px; max-height: 72vh; overflow-y: auto; padding-right: 4px; }
+  .layout-section { border: 0; padding: 2px 0 0; min-width: 0; }
+  .layout-section + .layout-section { border-top: 1px solid var(--line); padding-top: 4px; }
+  .layout-section > summary { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; list-style: none; user-select: none; border-radius: 4px; }
+  .layout-section > summary::-webkit-details-marker { display: none; }
+  .layout-section > summary::before { content: "▸"; color: var(--muted); font: 12px/1 ui-monospace, Menlo, monospace; transition: transform .12s ease; }
+  .layout-section[open] > summary::before { transform: rotate(90deg); }
+  .layout-section > summary:hover { background: #222c2f; }
+  .layout-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 650; line-height: 1.3; }
+  .layout-subsection { display: flex; flex-direction: column; gap: 16px; padding: 16px 0 0 22px; }
+  .layout-subsection-title { margin: 0; color: var(--muted); font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
   .param { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
   .plabel { color: var(--text); font-size: 13px; }
   .pout { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; text-align: right; }
@@ -512,45 +522,85 @@ function fmtVal(p, v) {
   return Number(v).toFixed(digits);
 }
 const paramControls = [];
+function addParam(parent, p, index) {
+  const row = document.createElement("div"); row.className = "param";
+  const label = document.createElement("label"); label.className = "plabel"; label.textContent = p.name;
+  const out = document.createElement("span"); out.className = "pout";
+  let el;
+  if (p.is_enum) {
+    el = document.createElement("select");
+    const lo = Math.ceil(p.min), hi = Math.floor(p.max);
+    for (let v = lo; v <= hi; v++) {
+      const opt = document.createElement("option");
+      opt.value = String(v); opt.textContent = String(v);
+      el.appendChild(opt);
+    }
+    el.value = String(Math.round(paramInitValue(p)));
+    out.textContent = el.value;
+  } else {
+    el = document.createElement("input"); el.type = "range";
+    el.min = String(p.min); el.max = String(p.max);
+    el.step = String(Math.max((p.max - p.min) / 200, 0.001));
+    el.value = String(paramInitValue(p));
+    out.textContent = fmtVal(p, paramInitValue(p));
+  }
+  el.id = "param-" + index;
+  label.htmlFor = el.id;
+  row.append(label, el, out);
+  parent.appendChild(row);
+  const send = () => {
+    const v = parseFloat(el.value);
+    out.textContent = fmtVal(p, v);
+    sendParam(index, v);
+    scheduleFormat(index, v, out);
+  };
+  el.addEventListener("input", send);
+  el.addEventListener("change", send);
+  paramControls.push({ el, p, out, index });
+}
+
+function addTitle(parent, text, tagName, className) {
+  const title = document.createElement(tagName);
+  title.className = className;
+  title.textContent = text;
+  parent.appendChild(title);
+}
+
 function buildParams() {
   const div = $("params");
   div.textContent = "";
   paramControls.length = 0;
+  const sections = (META.layout && META.layout.sections) || [];
+  const rendered = new Set();
+  const renderParam = (id, parent) => {
+    if (id < 0 || id >= META.params.length || rendered.has(id)) return;
+    rendered.add(id);
+    addParam(parent, META.params[id], id);
+  };
+
+  sections.forEach(section => {
+    const sectionEl = document.createElement("details");
+    sectionEl.className = "layout-section";
+    sectionEl.open = true;
+    const summary = document.createElement("summary");
+    addTitle(summary, section.name, "h2", "layout-title");
+    sectionEl.appendChild(summary);
+    let hasControls = false;
+    (section.subsections || []).forEach(subsection => {
+      const params = subsection.params || [];
+      if (!params.length && !subsection.name) return;
+      hasControls = true;
+      const subEl = document.createElement("div");
+      subEl.className = "layout-subsection";
+      if (subsection.name) addTitle(subEl, subsection.name, "h3", "layout-subsection-title");
+      params.forEach(id => renderParam(id, subEl));
+      sectionEl.appendChild(subEl);
+    });
+    if (hasControls) div.appendChild(sectionEl);
+  });
+
   META.params.forEach((p, index) => {
-    const row = document.createElement("div"); row.className = "param";
-    const label = document.createElement("label"); label.className = "plabel"; label.textContent = p.name;
-    const out = document.createElement("span"); out.className = "pout";
-    let el;
-    if (p.is_enum) {
-      el = document.createElement("select");
-      const lo = Math.ceil(p.min), hi = Math.floor(p.max);
-      for (let v = lo; v <= hi; v++) {
-        const opt = document.createElement("option");
-        opt.value = String(v); opt.textContent = String(v);
-        el.appendChild(opt);
-      }
-      el.value = String(Math.round(paramInitValue(p)));
-      out.textContent = el.value;
-    } else {
-      el = document.createElement("input"); el.type = "range";
-      el.min = String(p.min); el.max = String(p.max);
-      el.step = String(Math.max((p.max - p.min) / 200, 0.001));
-      el.value = String(paramInitValue(p));
-      out.textContent = fmtVal(p, paramInitValue(p));
-    }
-    el.id = "param-" + index;
-    label.htmlFor = el.id;
-    row.append(label, el, out);
-    div.appendChild(row);
-    const send = () => {
-      const v = parseFloat(el.value);
-      out.textContent = fmtVal(p, v);
-      sendParam(index, v);
-      scheduleFormat(index, v, out);
-    };
-    el.addEventListener("input", send);
-    el.addEventListener("change", send);
-    paramControls.push({ el, p, out, index });
+    if (!rendered.has(index)) addParam(div, p, index);
   });
 }
 

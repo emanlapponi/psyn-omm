@@ -81,6 +81,7 @@ def test_simple_sine_meta(app_factory):
     names = [p["name"] for p in meta["params"]]
     assert names == ["Pitch", "Detune", "Decay", "Gain"]
     assert all(p["has_default"] for p in meta["params"])
+    assert meta.get("layout", {}).get("sections") == []
 
 
 def test_simple_sine_note_render_and_param_format(app_factory):
@@ -137,6 +138,16 @@ def test_chip_meta_and_render():
         assert len(meta["params"]) == 25
         names = [p["name"] for p in meta["params"]]
         assert "Model" in names and "Volume" in names
+
+        layout = meta["layout"]["sections"]
+        assert [section["name"] for section in layout] == [
+            "Oscillator", "Filter", "Env", "LFO", "Mod",
+        ]
+        assert [subsection["name"] for subsection in layout[2]["subsections"]] == [
+            "Amp", "Sweep",
+        ]
+        assert layout[2]["subsections"][0]["params"] == [13, 14, 15, 16]
+        assert layout[0]["subsections"][1]["params"] == [22, 23, 24]
 
         r = post(base + "/note", {"note": 60, "vel": 100, "on": True})
         assert r.get("ok"), r

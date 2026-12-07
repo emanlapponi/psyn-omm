@@ -84,8 +84,10 @@ A browser opens with:
 - **Keybed**: 2 octaves (default C4–B5). Click keys or type on the computer
   keyboard. `Vel` and the `−`/`+` octave buttons shape sound.
 - **Parameters**: one slider or select per parameter, initialized to the
-  engine's defaults. Drag them and hear the change immediately — no Run
-  button, no batch processing.
+  engine's defaults. When the engine declares its device layout, controls are
+  grouped by section and subsection; otherwise they remain in a flat list.
+  Drag them and hear the change immediately — no Run button, no batch
+  processing.
 
 The engine runs live from the first note press — the audio pipeline starts
 automatically when you press a key (browser autoplay rules require a user

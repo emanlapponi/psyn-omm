@@ -27,6 +27,9 @@
 #include "psyn/psyn_plugin.h"
 
 #define MAX_PARAMS 64
+#define MAX_LAYOUT_SECTIONS 16
+#define MAX_LAYOUT_SUBSECTIONS 16
+#define MAX_LAYOUT_ELEMENTS_PER_SUBSECTION 64
 #define MAX_VOICES 8
 #define DEFAULT_SAMPLE_RATE 44100.0f
 #define DEFAULT_BLOCK_SIZE 128
@@ -44,10 +47,33 @@ typedef struct {
 } ParamMeta;
 
 typedef struct {
+    uint8_t type;          /* 0=Empty, 1=Param, 2=SampleSlot */
+    int16_t id;
+} LayoutElement;
+
+typedef struct {
+    char name[64];
+    LayoutElement elements[MAX_LAYOUT_ELEMENTS_PER_SUBSECTION];
+    int element_count;
+} LayoutSubsection;
+
+typedef struct {
+    char name[64];
+    LayoutSubsection subsections[MAX_LAYOUT_SUBSECTIONS];
+    int subsection_count;
+} LayoutSection;
+
+typedef struct {
+    LayoutSection sections[MAX_LAYOUT_SECTIONS];
+    int section_count;
+} Layout;
+
+typedef struct {
     const PsynPluginApi* api;
     PsynHostApi host;
     int param_count;
     ParamMeta params[MAX_PARAMS];
+    Layout layout;
     int output_channels;   /* 1 mono, 2 stereo */
     int max_voices;        /* clamped 1..8 (device default 8) */
     void* voices[MAX_VOICES];
@@ -130,17 +156,54 @@ static void host_meta_set_param(void* meta_builder, int param_id, const PsynPara
 static void host_meta_add_sample_slot(void* meta_builder, const PsynSampleSlotDesc* desc)
 { (void)meta_builder; (void)desc; }
 
+static void layout_add_elements(LayoutSubsection* sub,
+                                const PsynLayoutElement* elements,
+                                int count)
+{
+    if (!sub || !elements || count <= 0) return;
+    if (count > MAX_LAYOUT_ELEMENTS_PER_SUBSECTION)
+        count = MAX_LAYOUT_ELEMENTS_PER_SUBSECTION;
+    for (int i = 0; i < count; i++)
+    {
+        sub->elements[i].type = elements[i].type;
+        sub->elements[i].id = elements[i].id;
+    }
+    sub->element_count = count;
+}
+
 static void host_meta_add_flat_section(void* meta_builder, const char* name, const char* short_name,
                                        const PsynLayoutElement* elements, int count)
 { (void)meta_builder; (void)name; (void)short_name; (void)elements; (void)count; }
 
 static int host_meta_add_33_section(void* meta_builder, const char* name, const char* short_name,
                                     const PsynLayoutElement* elements, int count)
-{ (void)meta_builder; (void)name; (void)short_name; (void)elements; (void)count; return 0; }
+{
+    (void)meta_builder;
+    (void)short_name;
+    Layout* layout = &g_engine.layout;
+    if (layout->section_count >= MAX_LAYOUT_SECTIONS) return layout->section_count - 1;
+    LayoutSection* section = &layout->sections[layout->section_count++];
+    snprintf(section->name, sizeof(section->name), "%s", name ? name : "");
+    if (elements && count > 0)
+    {
+        section->subsections[0].element_count = 1;
+        layout_add_elements(&section->subsections[0], elements, count);
+        section->subsection_count = 1;
+    }
+    return layout->section_count - 1;
+}
 
 static void host_meta_add_33_subsection(void* meta_builder, int section_idx, const char* name,
                                         const PsynLayoutElement* elements, int count)
-{ (void)meta_builder; (void)section_idx; (void)name; (void)elements; (void)count; }
+{
+    (void)meta_builder;
+    if (section_idx < 0 || section_idx >= g_engine.layout.section_count) return;
+    LayoutSection* section = &g_engine.layout.sections[section_idx];
+    if (section->subsection_count >= MAX_LAYOUT_SUBSECTIONS) return;
+    LayoutSubsection* sub = &section->subsections[section->subsection_count++];
+    snprintf(sub->name, sizeof(sub->name), "%s", name ? name : "");
+    layout_add_elements(sub, elements, count);
+}
 
 static void host_meta_set_default_macro(void* meta_builder, int macro_idx, const PsynMacroDesc* desc)
 { (void)meta_builder; (void)macro_idx; (void)desc; }
@@ -419,26 +482,71 @@ static void json_escape(const char* s, char* out, size_t out_sz)
     out[o] = '\0';
 }
 
+static size_t append_layout_elements(char* buf, size_t o, size_t end,
+                                     const LayoutSubsection* sub)
+{
+    o += (size_t)snprintf(buf + o, end - o, "\"params\":[");
+    int first = 1;
+    for (int i = 0; i < sub->element_count && o < end; i++)
+    {
+        if (sub->elements[i].type == 1)
+        {
+            if (!first) o += (size_t)snprintf(buf + o, end - o, ",");
+            o += (size_t)snprintf(buf + o, end - o, "%d", sub->elements[i].id);
+            first = 0;
+        }
+    }
+    return o + (size_t)snprintf(buf + o, end - o, "]");
+}
+
+static size_t append_layout(char* buf, size_t o, size_t end)
+{
+    o += (size_t)snprintf(buf + o, end - o, ",\"layout\":{\"sections\":[");
+    for (int i = 0; i < g_engine.layout.section_count && o < end; i++)
+    {
+        const LayoutSection* section = &g_engine.layout.sections[i];
+        if (i > 0) o += (size_t)snprintf(buf + o, end - o, ",");
+        char esc[80];
+        json_escape(section->name, esc, sizeof(esc));
+        o += (size_t)snprintf(buf + o, end - o,
+                              "{\"name\":\"%s\",\"subsections\":[", esc);
+        for (int j = 0; j < section->subsection_count && o < end; j++)
+        {
+            const LayoutSubsection* sub = &section->subsections[j];
+            if (j > 0) o += (size_t)snprintf(buf + o, end - o, ",");
+            json_escape(sub->name, esc, sizeof(esc));
+            o += (size_t)snprintf(buf + o, end - o, "{\"name\":\"%s\",", esc);
+            o = append_layout_elements(buf, o, end, sub);
+            o += (size_t)snprintf(buf + o, end - o, "}");
+        }
+        o += (size_t)snprintf(buf + o, end - o, "]}");
+    }
+    return o + (size_t)snprintf(buf + o, end - o, "]}");
+}
+
 static void print_meta(const char* name)
 {
     char buf[65536];
+    size_t end = sizeof(buf) - 1;
     size_t o = 0;
-    o += (size_t)snprintf(buf + o, sizeof(buf) - o,
+    o += (size_t)snprintf(buf + o, end - o,
                           "PSYN_META {\"name\":\"%s\",\"output_channels\":%d,\"max_voices\":%d,"
                           "\"block_size\":%d,\"sample_rate\":%d,\"params\":[",
                           name, g_engine.output_channels, g_engine.max_voices,
                           DEFAULT_BLOCK_SIZE, (int)DEFAULT_SAMPLE_RATE);
-    for (int i = 0; i < g_engine.param_count && o < sizeof(buf) - 1; i++)
+    for (int i = 0; i < g_engine.param_count && o < end; i++)
     {
         ParamMeta* p = &g_engine.params[i];
         char esc[160];
         json_escape(p->name, esc, sizeof(esc));
-        if (i > 0) o += (size_t)snprintf(buf + o, sizeof(buf) - o, ",");
-        o += (size_t)snprintf(buf + o, sizeof(buf) - o,
+        if (i > 0) o += (size_t)snprintf(buf + o, end - o, ",");
+        o += (size_t)snprintf(buf + o, end - o,
                               "{\"name\":\"%s\",\"default\":%.8g,\"has_default\":%d,\"min\":%.8g,\"max\":%.8g,\"is_enum\":%d}",
                               esc, p->default_value, p->has_default, p->min_value, p->max_value, p->is_enum);
     }
-    o += (size_t)snprintf(buf + o, sizeof(buf) - o, "]}");
+    o += (size_t)snprintf(buf + o, end - o, "]");
+    o = append_layout(buf, o, end);
+    o += (size_t)snprintf(buf + o, end - o, "}");
     printf("%s\n", buf);
     fflush(stdout);
 }
