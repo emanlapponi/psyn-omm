@@ -394,9 +394,9 @@ APP_HTML = r"""<!DOCTYPE html>
   .control-group output { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; min-width: 3.2em; text-align: center; }
   .control-group input[type=range] { width: 130px; accent-color: var(--accent); cursor: pointer; }
   .control-group button { min-height: 32px; padding: 4px 12px; font-size: 18px; }
-  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 330px); border: 1px solid var(--line); background: var(--surface); }
+  .workspace { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--surface); }
   .pad-panel, .param-panel { min-width: 0; padding: 20px; }
-  .param-panel { border-left: 1px solid var(--line); }
+  .param-panel { border-top: 1px solid var(--line); }
   .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
   .panel-hint { color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; }
 .reset-btn { min-height: 28px; min-width: 0; padding: 2px 12px; font-size: 12px; color: var(--muted); }
@@ -409,16 +409,15 @@ APP_HTML = r"""<!DOCTYPE html>
   .wkey.held { background: linear-gradient(#d3eee3, #5da58b); }
   .bkey { position: absolute; top: 0; width: 10.5%; height: 62%; background: linear-gradient(#1a2226, #04070a); border: 1px solid #000; border-radius: 0 0 4px 4px; cursor: pointer; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,.5); }
   .bkey.held { background: linear-gradient(#3a5e4d, #122019); }
-  #params { display: flex; flex-direction: column; gap: 20px; max-height: 72vh; overflow-y: auto; padding-right: 4px; }
-  .layout-section { border: 0; padding: 2px 0 0; min-width: 0; }
-  .layout-section + .layout-section { border-top: 1px solid var(--line); padding-top: 4px; }
-  .layout-section > summary { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; list-style: none; user-select: none; border-radius: 4px; }
-  .layout-section > summary::-webkit-details-marker { display: none; }
-  .layout-section > summary::before { content: "▸"; color: var(--muted); font: 12px/1 ui-monospace, Menlo, monospace; transition: transform .12s ease; }
-  .layout-section[open] > summary::before { transform: rotate(90deg); }
-  .layout-section > summary:hover { background: #222c2f; }
-  .layout-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 650; line-height: 1.3; }
-  .layout-subsection { display: flex; flex-direction: column; gap: 16px; padding: 16px 0 0 22px; }
+  #params-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; }
+  .tab-btn { min-height: 32px; padding: 4px 14px; font-size: 12px; border-radius: 4px; background: transparent; color: var(--muted); border: 1px solid transparent; }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { background: #222c2f; color: var(--text); border-color: var(--line); }
+  #params { display: flex; flex-direction: column; gap: 4px; }
+  .layout-section { border: 1px solid var(--line); border-radius: 6px; background: #141c1f; min-width: 0; padding: 16px; }
+  .layout-section + .layout-section { margin-top: 8px; }
+  .layout-subsection { display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 8px 34px; }
+  .layout-subsection + .layout-subsection { border-top: 1px solid var(--line); padding-top: 16px; }
   .layout-subsection-title { margin: 0; color: var(--muted); font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
   .param { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
   .plabel { color: var(--text); font-size: 13px; }
@@ -430,10 +429,7 @@ APP_HTML = r"""<!DOCTYPE html>
   .section-note { color: var(--muted); font: 11px/1.5 ui-monospace, Menlo, monospace; margin-top: 2px; }
   @media (max-width: 860px) {
     .shell { padding: 20px 16px; }
-    .workspace { grid-template-columns: minmax(0, 1fr); }
-    .param-panel { border-left: 0; border-top: 1px solid var(--line); }
     .pad-panel, .param-panel { padding: 16px; }
-    #params { max-height: none; }
   }
 </style>
 </head>
@@ -465,6 +461,7 @@ APP_HTML = r"""<!DOCTYPE html>
   </section>
   <section class="param-panel" aria-label="Synth parameters">
     <div class="panel-head"><span class="section-label">Parameters</span><button id="resetBtn" class="reset-btn" title="Restore all parameters to their defaults">Reset</button></div>
+    <div id="params-tabs" role="tablist"></div>
     <div id="params"></div>
   </section>
 </div>
@@ -568,7 +565,9 @@ function addTitle(parent, text, tagName, className) {
 
 function buildParams() {
   const div = $("params");
+  const tabs = $("params-tabs");
   div.textContent = "";
+  tabs.textContent = "";
   paramControls.length = 0;
   const sections = (META.layout && META.layout.sections) || [];
   const rendered = new Set();
@@ -578,29 +577,50 @@ function buildParams() {
     addParam(parent, META.params[id], id);
   };
 
-  sections.forEach(section => {
-    const sectionEl = document.createElement("details");
-    sectionEl.className = "layout-section";
-    sectionEl.open = true;
-    const summary = document.createElement("summary");
-    addTitle(summary, section.name, "h2", "layout-title");
-    sectionEl.appendChild(summary);
-    let hasControls = false;
+  sections.forEach((section, sectionIdx) => {
+    const params = [];
     (section.subsections || []).forEach(subsection => {
-      const params = subsection.params || [];
-      if (!params.length && !subsection.name) return;
-      hasControls = true;
+      (subsection.params || []).forEach(id => {
+        if (id >= 0 && id < META.params.length && !rendered.has(id)) params.push(id);
+      });
+    });
+    if (!params.length) return;
+
+    const btn = document.createElement("button");
+    btn.className = "tab-btn" + (sectionIdx === 0 ? " active" : "");
+    btn.setAttribute("role", "tab");
+    btn.textContent = section.name;
+    btn.onclick = () => {
+      tabs.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      div.querySelectorAll(".layout-section").forEach(s => s.style.display = "none");
+      panel.style.display = "";
+    };
+    tabs.appendChild(btn);
+
+    const panel = document.createElement("div");
+    panel.className = "layout-section";
+    panel.style.display = sectionIdx === 0 ? "" : "none";
+    addTitle(panel, section.name, "h2", "layout-title");
+    (section.subsections || []).forEach(subsection => {
+      const subParams = subsection.params || [];
+      if (!subParams.length && !subsection.name) return;
       const subEl = document.createElement("div");
       subEl.className = "layout-subsection";
       if (subsection.name) addTitle(subEl, subsection.name, "h3", "layout-subsection-title");
-      params.forEach(id => renderParam(id, subEl));
-      sectionEl.appendChild(subEl);
+      subParams.forEach(id => renderParam(id, subEl));
+      panel.appendChild(subEl);
     });
-    if (hasControls) div.appendChild(sectionEl);
+    div.appendChild(panel);
   });
 
   META.params.forEach((p, index) => {
-    if (!rendered.has(index)) addParam(div, p, index);
+    if (!rendered.has(index)) {
+      if (!tabs.children.length) {
+        addTitle(div, "Parameters", "h2", "layout-title");
+      }
+      addParam(div, p, index);
+    }
   });
 }
 
