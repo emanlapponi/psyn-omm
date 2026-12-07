@@ -401,7 +401,12 @@ APP_HTML = r"""<!DOCTYPE html>
   .panel-hint { color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; }
 .reset-btn { min-height: 28px; min-width: 0; padding: 2px 12px; font-size: 12px; color: var(--muted); }
 .reset-btn:hover { color: var(--text); border-color: #6a807c; }
-  #scope { display: block; width: 100%; height: 168px; background: #101719; border: 1px solid #303d40; border-radius: 3px; }
+  #visualization { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  #scope, #spectrum { display: block; width: 100%; height: 168px; background: #101719; border: 1px solid #303d40; border-radius: 3px; }
+  @media (min-width: 900px) {
+    #visualization { flex-direction: row; }
+    #scope, #spectrum { flex: 1; min-width: 0; }
+  }
   #keybed { display: flex; gap: 6px; margin-top: 10px; user-select: none; touch-action: none; }
   .octave { flex: 1; display: flex; position: relative; height: 78px; background: #222c2f; border-radius: 6px; overflow: hidden; }
   .wkey { flex: 1; background: linear-gradient(#e8edea, #b9c3c0); border: 1px solid #0a0e0f; border-radius: 0 0 5px 5px; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; }
@@ -455,7 +460,10 @@ APP_HTML = r"""<!DOCTYPE html>
 <div class="workspace">
   <section class="pad-panel" aria-label="Pad and output scope">
     <div class="panel-head"><span class="section-label">Output</span><span class="panel-hint" id="scopeHint">live</span></div>
-    <canvas id="scope"></canvas>
+    <div id="visualization">
+      <canvas id="scope"></canvas>
+      <canvas id="spectrum"></canvas>
+    </div>
     <div id="keybed"></div>
   </section>
   <section class="param-panel" aria-label="Synth parameters">
@@ -506,6 +514,12 @@ function int16ToFloat(bytes, nch) {
 
 async function ensureCtx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!analyser) {
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 8192;
+    analyser.smoothingTimeConstant = 0.75;
+    analyser.connect(audioCtx.destination);
+  }
   if (audioCtx.state === "suspended") await audioCtx.resume();
 }
 
@@ -751,6 +765,20 @@ async function releaseAllNotes() {
 // ---------- scope ----------
 const scopeCanvas = $("scope");
 const sctx = scopeCanvas.getContext("2d");
+const spectrumCanvas = $("spectrum");
+const spctx = spectrumCanvas.getContext("2d");
+let analyser = null;
+function sizeCanvases() {
+  for (const [canvas, ctx] of [[scopeCanvas, sctx], [spectrumCanvas, spctx]]) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w === 0 || h === 0) continue;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+window.addEventListener("resize", () => requestAnimationFrame(sizeCanvases));
 function initScope() {
   const n = Math.ceil(RATE * 1.5);
   const chans = META ? META.output_channels : 2;
@@ -768,7 +796,7 @@ function appendScope(chans) {
   scopeRing.fill = Math.min(scopeRing.max, scopeRing.fill + n);
 }
 function drawScope() {
-  const w = scopeCanvas.width, h = scopeCanvas.height;
+  const w = scopeCanvas.clientWidth, h = scopeCanvas.clientHeight;
   sctx.fillStyle = "#101719"; sctx.fillRect(0, 0, w, h);
   if (!scopeRing || scopeRing.fill === 0) {
     sctx.fillStyle = "#a2b3b0"; sctx.font = "13px monospace";
@@ -807,6 +835,48 @@ function drawScope() {
     sctx.fillText(c === 0 ? "L" : "R", 5, top0 + 13);
   }
 }
+
+function drawSpectrum() {
+  if (!analyser || !audioCtx) return;
+  const w = spectrumCanvas.clientWidth, h = spectrumCanvas.clientHeight;
+  spctx.fillStyle = "#0a0e0f"; spctx.fillRect(0, 0, w, h);
+  const bufferLength = analyser.frequencyBinCount;
+  const dataArray = new Uint8Array(bufferLength);
+  analyser.getByteFrequencyData(dataArray);
+  const nyquist = audioCtx.sampleRate / 2;
+  const fMin = 20, fMax = nyquist;
+  const logMin = Math.log(fMin), logMax = Math.log(fMax);
+  for (let x = 0; x < w; x++) {
+    const freqLo = Math.exp(logMin + (x / w) * (logMax - logMin));
+    const freqHi = Math.exp(logMin + ((x + 1) / w) * (logMax - logMin));
+    const binLo = Math.floor((freqLo / nyquist) * bufferLength);
+    const binHi = Math.max(binLo + 1, Math.ceil((freqHi / nyquist) * bufferLength));
+    let maxVal = 0;
+    for (let i = binLo; i < binHi && i < bufferLength; i++) {
+      if (dataArray[i] > maxVal) maxVal = dataArray[i];
+    }
+    const barHeight = (maxVal / 255) * h * 0.9;
+    const freqNorm = (Math.log(freqLo) - logMin) / (logMax - logMin);
+    const hue = freqNorm < 0.33
+      ? 350 + (freqNorm / 0.33) * 30
+      : freqNorm < 0.66
+        ? 20 + ((freqNorm - 0.33) / 0.33) * 50
+        : 70 + ((freqNorm - 0.66) / 0.34) * 120;
+    const sat = 75 + (maxVal / 255) * 20;
+    const light = 30 + (maxVal / 255) * 45;
+    spctx.fillStyle = `hsl(${hue % 360}, ${sat}%, ${light}%)`;
+    spctx.fillRect(x, h - barHeight, 1, barHeight);
+  }
+  spctx.strokeStyle = "#334044";
+  spctx.font = "10px monospace"; spctx.fillStyle = "#6a807c";
+  for (const f of [100, 1000, 10000]) {
+    const x = Math.round(((Math.log(f) - logMin) / (logMax - logMin)) * w);
+    if (x > 0 && x < w - 20) {
+      spctx.beginPath(); spctx.moveTo(x + 0.5, h); spctx.lineTo(x + 0.5, h - 8); spctx.stroke();
+      spctx.fillText(f >= 1000 ? (f / 1000) + "k" : f, x + 3, h - 10);
+    }
+  }
+}
 function scopeTick() {
   if (audioCtx) {
     const now = audioCtx.currentTime;
@@ -816,6 +886,7 @@ function scopeTick() {
     }
   }
   drawScope();
+  drawSpectrum();
   requestAnimationFrame(scopeTick);
 }
 
@@ -838,7 +909,7 @@ async function scheduler() {
       const buf = audioCtx.createBuffer(d.chans.length, d.n, d.rate);
       for (let c = 0; c < d.chans.length; c++) buf.copyToChannel(d.chans[c], c);
       const src = audioCtx.createBufferSource();
-      src.buffer = buf; src.connect(audioCtx.destination);
+      src.buffer = buf; src.connect(analyser);
       src.start(nextTime);
       pendingScope.push({ startAt: nextTime, n: d.n, chans: d.chans });
       nextTime += d.n / d.rate;
@@ -859,7 +930,7 @@ async function wakeAudio() {
   audioStarted = true;
   nextTime = audioCtx.currentTime + 0.05;
   initScope();
-  resizeScope();
+  sizeCanvases();
   setTimeout(scheduler, 5);
 }
 function setStatus(t) { $("status").textContent = t; }
@@ -867,12 +938,6 @@ function setStatus(t) { $("status").textContent = t; }
 async function panicAll() {
   await releaseAllNotes();
   try { await fetch("/panic", { method: "POST", body: JSON.stringify({}) }); } catch (e) {}
-}
-
-function resizeScope() {
-  const c = $("scope");
-  c.width = c.clientWidth * (window.devicePixelRatio || 1);
-  c.height = c.clientHeight * (window.devicePixelRatio || 1);
 }
 
 function buildBadges() {
@@ -904,7 +969,7 @@ function setOctave(delta) {
   baseOctave = next;
   releaseAllNotes();
   buildKeybed();
-  resizeScope();
+  sizeCanvases();
   $("octOut").textContent = "C" + baseOctave;
 }
 
@@ -928,8 +993,8 @@ async function init() {
   buildBadges();
   buildParams();
   buildKeybed();
-  resizeScope();
-  window.addEventListener("resize", resizeScope);
+  sizeCanvases();
+  window.addEventListener("resize", sizeCanvases);
   $("vel").addEventListener("input", e => setVelocity(parseInt(e.target.value, 10)));
   $("octDown").addEventListener("click", () => setOctave(-1));
   $("octUp").addEventListener("click", () => setOctave(1));
