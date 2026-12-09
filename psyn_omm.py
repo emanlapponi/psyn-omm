@@ -467,9 +467,9 @@ APP_HTML = r"""<!DOCTYPE html>
   .layout-title { display: none; }
   .layout-subsection { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0; }
   .layout-subsection-title { margin: 0 0 2px; color: var(--muted); font: 600 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; }
-  .param { display: grid; grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; align-items: center; }
+  .param { display: grid; grid-template-columns: 110px minmax(0, 1fr) 76px; gap: 10px; align-items: center; }
   .plabel { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pout { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; text-align: right; }
+  .pout { color: var(--accent); font: 12px/1.4 ui-monospace, Menlo, monospace; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .param input, .param select { width: 100%; margin: 0; }
   .param select { min-height: 28px; padding: 2px 6px; }
   input[type=range] { margin: 2px 0; accent-color: var(--accent); cursor: pointer; }
@@ -586,11 +586,31 @@ function fmtVal(p, v) {
   const digits = range >= 200 ? 1 : (range >= 10 ? 2 : 3);
   return Number(v).toFixed(digits);
 }
+// Edit-domain mapping (same curves as the device / PatchImpl.cpp):
+// the slider is linear in the curve's normalized domain so the sweep matches the tracker.
+function curveFromValue(p, v) {
+  const range = p.max - p.min;
+  const norm = Math.max(0, Math.min(1, (v - p.min) / range));
+  if (p.curve === 1) return Math.log10(norm * 9 + 1);
+  if (p.curve === 2) return Math.log10(norm * 999 + 1) / 3;
+  if (p.curve === 3) return Math.pow(norm, 1 / 2.5);
+  return norm;
+}
+function valueFromCurve(p, x) {
+  const range = p.max - p.min;
+  let norm;
+  if (p.curve === 1) norm = (Math.pow(10, x) - 1) / 9;
+  else if (p.curve === 2) norm = (Math.pow(10, 3 * x) - 1) / 999;
+  else if (p.curve === 3) norm = Math.pow(x, 2.5);
+  else norm = x;
+  return p.min + norm * range;
+}
 const paramControls = [];
 function addParam(parent, p, index) {
   const row = document.createElement("div"); row.className = "param";
   const label = document.createElement("label"); label.className = "plabel"; label.textContent = p.name;
   const out = document.createElement("span"); out.className = "pout";
+  const isCurved = !p.is_enum && (p.curve || 0) > 0;
   let el;
   if (p.is_enum) {
     el = document.createElement("select");
@@ -604,17 +624,23 @@ function addParam(parent, p, index) {
     out.textContent = el.value;
   } else {
     el = document.createElement("input"); el.type = "range";
-    el.min = String(p.min); el.max = String(p.max);
-    el.step = String(Math.max((p.max - p.min) / 200, 0.001));
-    el.value = String(paramInitValue(p));
-    out.textContent = fmtVal(p, paramInitValue(p));
+    if (isCurved) {
+      el.min = "0"; el.max = "1"; el.step = "0.001";
+      el.value = String(curveFromValue(p, paramInitValue(p)));
+      out.textContent = fmtVal(p, paramInitValue(p));
+    } else {
+      el.min = String(p.min); el.max = String(p.max);
+      el.step = String(Math.max((p.max - p.min) / 200, 0.001));
+      el.value = String(paramInitValue(p));
+      out.textContent = fmtVal(p, paramInitValue(p));
+    }
   }
   el.id = "param-" + index;
   label.htmlFor = el.id;
   row.append(label, el, out);
   parent.appendChild(row);
   const send = () => {
-    const v = parseFloat(el.value);
+    const v = isCurved ? valueFromCurve(p, parseFloat(el.value)) : parseFloat(el.value);
     out.textContent = fmtVal(p, v);
     sendParam(index, v);
     scheduleFormat(index, v, out);

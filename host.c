@@ -44,6 +44,7 @@ typedef struct {
     float max_value;
     int has_default;
     int is_enum;
+    int curve;              /* 0=Linear, 1=Exponential, 2=ExponentialSteep, 3=Power */
 } ParamMeta;
 
 typedef struct {
@@ -152,6 +153,7 @@ static void host_meta_set_param(void* meta_builder, int param_id, const PsynPara
     p->min_value = desc->min_value;
     p->max_value = desc->max_value;
     p->is_enum = desc->is_enum ? 1 : 0;
+    p->curve = desc->curve ? desc->curve : 0;
 }
 
 static void host_meta_add_sample_slot(void* meta_builder, const PsynSampleSlotDesc* desc)
@@ -543,8 +545,8 @@ static void print_meta(const char* name)
         json_escape(p->name, esc, sizeof(esc));
         if (i > 0) o += (size_t)snprintf(buf + o, end - o, ",");
         o += (size_t)snprintf(buf + o, end - o,
-                              "{\"name\":\"%s\",\"default\":%.8g,\"has_default\":%d,\"min\":%.8g,\"max\":%.8g,\"is_enum\":%d}",
-                              esc, p->default_value, p->has_default, p->min_value, p->max_value, p->is_enum);
+                              "{\"name\":\"%s\",\"default\":%.8g,\"has_default\":%d,\"min\":%.8g,\"max\":%.8g,\"is_enum\":%d,\"curve\":%d}",
+                              esc, p->default_value, p->has_default, p->min_value, p->max_value, p->is_enum, p->curve);
     }
     o += (size_t)snprintf(buf + o, end - o, "]");
     o = append_layout(buf, o, end);
